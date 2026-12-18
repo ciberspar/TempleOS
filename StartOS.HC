@@ -19,6 +19,9 @@ HashTablePurge(adam_task->hash_table);
 
 //Dbg("Type 'G;'");
 DocTermNew;
+
+#include "/Kernel/SerialDev/KeyboardSetup.HC"
+KeyboardSetup;
 WinVert(2,10);
 
 sys_winmgr_task=Spawn(&WinMgrTask,NULL,"Window Mgr");
