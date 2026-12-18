@@ -1,3 +1,4 @@
+
 //This is executed by the Adam task at boot.
 //See $LK,"Adam Start-up",A="FF:::/Kernel/KMain.HC,\"StartOS"$.
 
@@ -20,8 +21,6 @@ HashTablePurge(adam_task->hash_table);
 //Dbg("Type 'G;'");
 DocTermNew;
 
-#include "/Kernel/SerialDev/KeyboardSetup.HC"
-KeyboardSetup;
 WinVert(2,10);
 
 sys_winmgr_task=Spawn(&WinMgrTask,NULL,"Window Mgr");
@@ -29,8 +28,13 @@ Fs->win_inhibit=WIG_TASK_DFT-WIF_SELF_BORDER
 	-WIF_SELF_GRAB_SCROLL-WIF_SELF_CTRLS;
 LBts(&Fs->display_flags,DISPLAYf_CHILDREN_NOT_ON_TOP);
 LBts(&Fs->display_flags,DISPLAYf_SHOW);
+
 RegInit;
 LBts(&sys_run_level,RLf_REGISTRY);
+
+#include "/Kernel/SerialDev/KeyboardSetup.HC"
+KeyboardSetup;
+
 if (!ins_reg.registered)
   InsUnreg;
 
