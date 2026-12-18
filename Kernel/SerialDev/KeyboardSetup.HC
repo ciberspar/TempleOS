@@ -1,6 +1,8 @@
 
 #include "/Kernel/SerialDev/KeyboardLayouts.HC"
 
+#define KBD_REG_KEY "KeyboardLayout"
+
 U0 KeyboardSetup()
 {
     I64 choice;
@@ -23,13 +25,14 @@ U0 KeyboardSetup()
 
     choice = GetI64 - 1;
 
-    if (KbdLayoutSelect(choice)) {
-        "\nKeyboard layout selected: %s\n",
-            KbdLayoutName(choice);
-    } else {
+    if (!KbdLayoutSelect(choice)) {
         "\nInvalid selection. Using English (US).\n";
-        KbdLayoutApply(KBD_LAYOUT_US);
+        choice = KBD_LAYOUT_US;
+        KbdLayoutApply(choice);
     }
+
+    "\nKeyboard layout selected: %s\n",
+        KbdLayoutName(choice);
 
     "\nPress a key to continue...";
     GetKey;
