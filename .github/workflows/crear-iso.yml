@@ -1,5 +1,5 @@
 
-name: Crear TOS.iso
+name: TempleOS - Construccion 3 en 1
 
 on:
   workflow_dispatch:
@@ -8,24 +8,90 @@ on:
       - archive
     paths:
       - 'TempleOS-original.ISO'
+      - 'StartOS.HC'
+      - 'Kernel/SerialDev/KeyboardLayouts.HC'
+      - 'Kernel/SerialDev/KeyboardSetup.HC'
+      - 'Misc/CrearTOSISO'
+      - '.github/workflows/crear-iso.yml'
 
 jobs:
-  crear-iso:
+  construir:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
 
     steps:
       - name: Descargar repositorio
         uses: actions/checkout@v4
 
-      - name: Preparar ISO
+      - name: Instalar herramientas
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            xorriso \
+            dosfstools \
+            mtools \
+            qemu-utils
+
+      - name: Comprobar archivos necesarios
         run: |
           test -f TempleOS-original.ISO
-          cp TempleOS-original.ISO TOS.iso
-          ls -lh TOS.iso
+          test -f StartOS.HC
+          test -f Kernel/SerialDev/KeyboardLayouts.HC
+          test -f Kernel/SerialDev/KeyboardSetup.HC
+          test -f Misc/CrearTOSISO
 
-      - name: Publicar TOS.iso
+      # 1. Crear TOS.iso desde la ISO original
+      - name: Preparar TOS.iso
+        run: |
+          mkdir -p output
+          cp TempleOS-original.ISO output/TOS.iso
+
+      # 2. Crear TempleOS-Files.iso
+      - name: Crear CD auxiliar
+        run: |
+          mkdir -p payload/Kernel/SerialDev
+          mkdir -p payload/Misc
+
+          cp StartOS.HC payload/
+          cp Kernel/SerialDev/KeyboardLayouts.HC payload/Kernel/SerialDev/
+          cp Kernel/SerialDev/KeyboardSetup.HC payload/Kernel/SerialDev/
+          cp Misc/CrearTOSISO payload/Misc/
+
+          xorriso -as mkisofs \
+            -V TEMPLEOS_FILES \
+            -o output/TempleOS-Files.iso \
+            payload
+
+      # 3. Crear disco FAT32 y máquina virtual QEMU
+      - name: Preparar disco y maquina virtual
+        run: |
+          truncate -s 256M output/payload.img
+          mkfs.vfat -F 32 output/payload.img
+
+          mmd -i output/payload.img ::/KERNEL
+          mmd -i output/payload.img ::/KERNEL/SERIALDEV
+          mmd -i output/payload.img ::/MISC
+
+          mcopy -i output/payload.img StartOS.HC ::/
+          mcopy -i output/payload.img Kernel/SerialDev/KeyboardLayouts.HC ::/KERNEL/SERIALDEV/
+          mcopy -i output/payload.img Kernel/SerialDev/KeyboardSetup.HC ::/KERNEL/SERIALDEV/
+          mcopy -i output/payload.img Misc/CrearTOSISO ::/MISC/
+
+          qemu-img create -f qcow2 output/templeos.qcow2 2G
+
+      - name: Verificar archivos generados
+        run: |
+          echo "Archivos preparados:"
+          ls -lh output/
+          file output/TOS.iso
+          file output/TempleOS-Files.iso
+          file output/payload.img
+          qemu-img info output/templeos.qcow2
+
+      # Un solo artefacto con todo
+      - name: Publicar construccion completa
         uses: actions/upload-artifact@v4
         with:
-          name: TOS.iso
-          path: TOS.iso
+          name: TempleOS-3-en-1
+          path: output/
           if-no-files-found: error
