@@ -1,0 +1,31 @@
+
+name: Crear TOS.iso
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - archive
+    paths:
+      - 'TempleOS-original.ISO'
+
+jobs:
+  crear-iso:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Descargar repositorio
+        uses: actions/checkout@v4
+
+      - name: Preparar ISO
+        run: |
+          test -f TempleOS-original.ISO
+          cp TempleOS-original.ISO TOS.iso
+          ls -lh TOS.iso
+
+      - name: Publicar TOS.iso
+        uses: actions/upload-artifact@v4
+        with:
+          name: TOS.iso
+          path: TOS.iso
+          if-no-files-found: error
