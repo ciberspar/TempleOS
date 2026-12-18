@@ -1,0 +1,43 @@
+
+name: Test Keyboard Setup
+
+on:
+  push:
+    branches:
+      - archive
+    paths:
+      - 'StartOS.HC'
+      - 'Kernel/SerialDev/KeyboardSetup.HC'
+      - 'Kernel/SerialDev/KeyboardLayouts.HC'
+      - 'Adam/ARegistry.HC'
+  workflow_dispatch:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Descargar repositorio
+        uses: actions/checkout@v4
+
+      - name: Comprobar archivos
+        run: |
+          test -f StartOS.HC
+          test -f Kernel/SerialDev/KeyboardSetup.HC
+          test -f Kernel/SerialDev/KeyboardLayouts.HC
+          test -f Adam/ARegistry.HC
+
+      - name: Comprobar funciones del registro
+        run: |
+          grep -q 'RegDft' Adam/ARegistry.HC
+          grep -q 'RegExe' Adam/ARegistry.HC
+          grep -q 'RegWrite' Adam/ARegistry.HC
+
+      - name: Comprobar menú de teclado
+        run: |
+          grep -q 'KeyboardSetup;' StartOS.HC
+          grep -q 'KBD_LAYOUT_COUNT' Kernel/SerialDev/KeyboardSetup.HC
+          grep -q 'KbdLayoutApply' Kernel/SerialDev/KeyboardSetup.HC
+
+      - name: Resultado
+        run: echo "VERDE - comprobaciones estáticas completadas"
