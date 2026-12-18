@@ -1,0 +1,56 @@
+
+name: Test Keyboard Maps
+
+on:
+  push:
+    branches: [archive]
+  pull_request:
+    branches: [archive]
+
+jobs:
+  test-maps:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Test keyboard layouts
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+
+          source = Path(
+              "Kernel/SerialDev/KeyboardLayouts.HC"
+          ).read_text()
+
+          layouts = [
+              "KBD_LAYOUT_US",
+              "KBD_LAYOUT_UK",
+              "KBD_LAYOUT_ES",
+              "KBD_LAYOUT_LATAM",
+              "KBD_LAYOUT_DE",
+              "KBD_LAYOUT_FR",
+              "KBD_LAYOUT_BR",
+          ]
+
+          for layout in layouts:
+              assert layout in source, f"Falta {layout}"
+              print("OK:", layout)
+
+          required = [
+              "KbdLayoutInit",
+              "KbdLayoutApply",
+              "KbdLayoutSelect",
+              "KbdLayoutMenu",
+          ]
+
+          for function in required:
+              assert function in source, f"Falta {function}"
+              print("OK:", function)
+
+          assert "NORMAL_KEY_SCAN_DECODE_TABLE" in source
+          assert "SHIFT_KEY_SCAN_DECODE_TABLE" in source
+
+          print("\nVERDE: estructura de layouts comprobada")
+          PY
