@@ -1,0 +1,80 @@
+
+name: Test Keyboard Layouts
+
+on:
+  push:
+    branches: [archive]
+    paths:
+      - 'Kernel/SerialDev/Keyboard.HC'
+      - 'Kernel/SerialDev/KeyboardLayouts.HC'
+      - '.github/workflows/test-keyboardlayouts.yml'
+  pull_request:
+    branches: [archive]
+    paths:
+      - 'Kernel/SerialDev/Keyboard.HC'
+      - 'Kernel/SerialDev/KeyboardLayouts.HC'
+      - '.github/workflows/test-keyboardlayouts.yml'
+
+jobs:
+  test-keyboardlayouts:
+    name: Check keyboard layouts
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Download repository
+        uses: actions/checkout@v4
+
+      - name: Check keyboard files
+        run: |
+          test -f Kernel/SerialDev/Keyboard.HC
+          test -f Kernel/SerialDev/KeyboardLayouts.HC
+
+      - name: Test seven layouts
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+
+          p = Path("Kernel/SerialDev/KeyboardLayouts.HC")
+          code = p.read_text(encoding="utf-8")
+
+          layouts = [
+              "English (US)",
+              "English (UK)",
+              "Espanol (Espana)",
+              "Espanol (Latinoamerica)",
+              "Deutsch (Germany)",
+              "Francais (France)",
+              "Portugues (Brasil)"
+          ]
+
+          required = [
+              "KBD_LAYOUT_COUNT",
+              "KbdLayoutName",
+              "KbdLayoutInit",
+              "KbdLayoutApply",
+              "KbdLayoutMenu",
+              "NORMAL_KEY_SCAN_DECODE_TABLE",
+              "SHIFT_KEY_SCAN_DECODE_TABLE"
+          ]
+
+          for item in layouts:
+              assert item in code, f"Missing layout: {item}"
+
+          for item in required:
+              assert item in code, f"Missing symbol: {item}"
+
+          for layout in [
+              "KBD_LAYOUT_US",
+              "KBD_LAYOUT_UK",
+              "KBD_LAYOUT_ES",
+              "KBD_LAYOUT_LATAM",
+              "KBD_LAYOUT_DE",
+              "KBD_LAYOUT_FR",
+              "KBD_LAYOUT_BR"
+          ]:
+              assert layout in code, f"Missing ID: {layout}"
+
+          print("VERDE: 7 layouts found")
+          print("VERDE: required functions found")
+          print("VERDE: keyboard tables referenced")
+          PY
