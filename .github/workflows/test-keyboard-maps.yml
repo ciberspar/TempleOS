@@ -4,6 +4,10 @@ name: Test Keyboard Maps
 on:
   push:
     branches: [archive]
+    paths:
+      - 'Kernel/SerialDev/Keyboard.HC'
+      - 'Kernel/SerialDev/KeyboardLayouts.HC'
+      - '.github/workflows/test-keyboard-maps.yml'
   pull_request:
     branches: [archive]
 
@@ -15,42 +19,68 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Test keyboard layouts
+      - name: Test real layout definitions
         run: |
           python3 - <<'PY'
           from pathlib import Path
+          import re
 
-          source = Path(
-              "Kernel/SerialDev/KeyboardLayouts.HC"
-          ).read_text()
+          path = Path("Kernel/SerialDev/KeyboardLayouts.HC")
+          code = path.read_text(encoding="utf-8")
 
-          layouts = [
-              "KBD_LAYOUT_US",
-              "KBD_LAYOUT_UK",
-              "KBD_LAYOUT_ES",
-              "KBD_LAYOUT_LATAM",
-              "KBD_LAYOUT_DE",
-              "KBD_LAYOUT_FR",
-              "KBD_LAYOUT_BR",
-          ]
+          def layout_block(name):
+              pattern = (
+                  r"case\s+" + name +
+                  r"\s*:(.*?)(?=\bbreak\s*;)"
+              )
+              match = re.search(pattern, code, re.S)
+              assert match, f"Missing layout block: {name}"
+              return match.group(1)
 
-          for layout in layouts:
-              assert layout in source, f"Falta {layout}"
-              print("OK:", layout)
+          def check(block, table, position, value):
+              expected = (
+                  rf"{table}\s*\[\s*{position}\s*\]"
+                  rf"\s*=\s*{re.escape(value)}\s*;"
+              )
+              assert re.search(expected, block), (
+                  f"Missing mapping: {table}[{position}] = {value}"
+              )
+              print(f"OK: {table}[{position}] = {value}")
 
-          required = [
-              "KbdLayoutInit",
-              "KbdLayoutApply",
-              "KbdLayoutSelect",
-              "KbdLayoutMenu",
-          ]
+          # Spanish: ñ and Ñ
+          es = layout_block("KBD_LAYOUT_ES")
+          check(es, "normal", "0x27", "164")
+          check(es, "shift", "0x27", "165")
 
-          for function in required:
-              assert function in source, f"Falta {function}"
-              print("OK:", function)
+          # German: QWERTZ
+          de = layout_block("KBD_LAYOUT_DE")
+          check(de, "normal", "0x15", "'z'")
+          check(de, "normal", "0x2C", "'y'")
 
-          assert "NORMAL_KEY_SCAN_DECODE_TABLE" in source
-          assert "SHIFT_KEY_SCAN_DECODE_TABLE" in source
+          # French: AZERTY
+          fr = layout_block("KBD_LAYOUT_FR")
+          check(fr, "normal", "0x10", "'a'")
+          check(fr, "normal", "0x11", "'z'")
+          check(fr, "normal", "0x1E", "'q'")
+          check(fr, "normal", "0x2C", "'w'")
 
-          print("\nVERDE: estructura de layouts comprobada")
+          # Brazilian Portuguese
+          br = layout_block("KBD_LAYOUT_BR")
+          check(br, "normal", "0x1A", "'['")
+          check(br, "normal", "0x1B", "']'")
+
+          # Restore original US tables before applying a layout
+          assert re.search(
+              r"MemCpy\s*\(\s*NORMAL_KEY_SCAN_DECODE_TABLE\s*,"
+              r"\s*kbd_us_normal\s*,\s*0x50\s*\)",
+              code
+          )
+          assert re.search(
+              r"MemCpy\s*\(\s*SHIFT_KEY_SCAN_DECODE_TABLE\s*,"
+              r"\s*kbd_us_shift\s*,\s*0x50\s*\)",
+              code
+          )
+
+          print("\nVERDE: character mappings checked")
+          print("VERDE: US table restoration checked")
           PY
