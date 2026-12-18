@@ -1,0 +1,96 @@
+
+name: TempleOS - Construcción unificada
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - archive
+    paths:
+      - 'TempleOS-original.ISO'
+      - 'StartOS.HC'
+      - 'Kernel/SerialDev/KeyboardLayouts.HC'
+      - 'Kernel/SerialDev/KeyboardSetup.HC'
+      - 'Adam/ARegistry.HC'
+      - 'Misc/CrearTOSISO'
+      - '.github/workflows/templeos-completo.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Descargar repositorio
+        uses: actions/checkout@v4
+
+      - name: Instalar herramientas
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            qemu-system-x86 \
+            qemu-utils \
+            dosfstools \
+            mtools \
+            xorriso
+
+      - name: Comprobar archivos
+        run: |
+          test -s TempleOS-original.ISO
+          test -s StartOS.HC
+          test -s Kernel/SerialDev/KeyboardLayouts.HC
+          test -s Kernel/SerialDev/KeyboardSetup.HC
+          test -s Adam/ARegistry.HC
+          test -s Misc/CrearTOSISO
+
+      - name: Comprobar configuración
+        run: |
+          grep -q 'RegDft' Adam/ARegistry.HC
+          grep -q 'RegExe' Adam/ARegistry.HC
+          grep -q 'RegWrite' Adam/ARegistry.HC
+          grep -q 'KeyboardSetup;' StartOS.HC
+          grep -q 'KBD_LAYOUT_COUNT' Kernel/SerialDev/KeyboardLayouts.HC
+          grep -q 'RedSeaISO' Misc/CrearTOSISO
+          grep -q 'CrearTOSISO("TOS.iso")' Misc/CrearTOSISO
+
+      - name: Preparar archivos
+        run: |
+          mkdir -p payload/Kernel/SerialDev
+          mkdir -p payload/Misc
+          mkdir -p output
+
+          cp StartOS.HC payload/
+          cp Kernel/SerialDev/KeyboardLayouts.HC payload/Kernel/SerialDev/
+          cp Kernel/SerialDev/KeyboardSetup.HC payload/Kernel/SerialDev/
+          cp Misc/CrearTOSISO payload/Misc/
+
+      - name: Crear CD auxiliar
+        run: |
+          xorriso -as mkisofs \
+            -V TEMPLEOS_FILES \
+            -o output/TempleOS-Files.iso \
+            payload
+
+      - name: Crear disco virtual
+        run: |
+          qemu-img create -f qcow2 output/templeos.qcow2 2G
+
+      - name: Verificar imágenes
+        run: |
+          file TempleOS-original.ISO
+          file output/TempleOS-Files.iso
+          qemu-img info output/templeos.qcow2
+          test -s output/TempleOS-Files.iso
+
+      - name: Publicar archivos preparados
+        uses: actions/upload-artifact@v4
+        with:
+          name: TempleOS-build-inputs
+          path: |
+            TempleOS-original.ISO
+            output/TempleOS-Files.iso
+            output/templeos.qcow2
+          if-no-files-found: error
