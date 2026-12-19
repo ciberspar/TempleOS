@@ -1,29 +1,20 @@
 
-name: Construir TOS.iso
+name: Construir TempleOS
 
 on:
   workflow_dispatch:
-  push:
-    branches: [archive]
-    paths:
-      - 'TempleOS-original.ISO'
-      - 'StartOS.HC'
-      - 'Kernel/SerialDev/KeyboardLayouts.HC'
-      - 'Kernel/SerialDev/KeyboardSetup.HC'
-      - 'Misc/CrearTOSISO'
-      - '.github/workflows/crear-tos.yml'
 
 permissions:
   contents: read
 
 jobs:
-  construir:
+  preparar:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
-
     steps:
       - name: Descargar repositorio
         uses: actions/checkout@v4
+        with:
+          ref: archive
 
       - name: Instalar herramientas
         run: |
@@ -31,214 +22,47 @@ jobs:
           sudo apt-get install -y \
             qemu-system-x86 \
             qemu-utils \
-            dosfstools \
+            xorriso \
             mtools \
-            util-linux
+            dosfstools
 
       - name: Comprobar archivos
         run: |
-          test -s TempleOS-original.ISO
-          test -s StartOS.HC
-          test -s Kernel/SerialDev/KeyboardLayouts.HC
-          test -s Kernel/SerialDev/KeyboardSetup.HC
-          test -s Misc/CrearTOSISO
-          test -s Misc/OSInstall.HC
+          set -eu
 
-      - name: Preparar archivos modificados
+          test -f TempleOS-original.ISO
+          test -f Misc/OSInstall.HC
+          test -f Misc/CrearTOSISO
+          test -f StartOS.HC
+          test -f Kernel/SerialDev/KeyboardLayouts.HC
+          test -f Kernel/SerialDev/KeyboardSetup.HC
+
+          echo "VERDE: archivos encontrados"
+
+      - name: Comprobar ISO original
         run: |
-          mkdir -p build/payload/Kernel/SerialDev
-          mkdir -p build/payload/Misc
+          set -eu
+          file TempleOS-original.ISO
+          xorriso -indev TempleOS-original.ISO \
+            -report_el_torito plain
 
-          cp StartOS.HC build/payload/
-          cp Kernel/SerialDev/KeyboardLayouts.HC \
-            build/payload/Kernel/SerialDev/
-          cp Kernel/SerialDev/KeyboardSetup.HC \
-            build/payload/Kernel/SerialDev/
-          cp Misc/CrearTOSISO build/payload/Misc/
-
-          # Corregir la comprobación del rango del teclado.
-          sed -i \
-            's/0 <= kbd_layout_saved < KBD_LAYOUT_COUNT/0 <= kbd_layout_saved \&\& kbd_layout_saved < KBD_LAYOUT_COUNT/' \
-            build/payload/Kernel/SerialDev/KeyboardSetup.HC
-
-          # Guardar la ISO final en el disco FAT32 auxiliar.
-          sed -i \
-            's/CrearTOSISO("TOS.iso");/CrearTOSISO("E:\/TOS.iso");/' \
-            build/payload/Misc/CrearTOSISO
-
-          # La ISO final debe volver a preguntar el teclado
-          # en su primer arranque.
-          sed -i \
-            '/CopyTree("\/Home", "\/Distro\/Home");/a\    Del("/Distro/Home/Registry.HC.Z");' \
-            build/payload/Misc/CrearTOSISO
-
-          grep -q 'E:/TOS.iso' build/payload/Misc/CrearTOSISO
-          grep -q 'Registry.HC.Z' build/payload/Misc/CrearTOSISO
-
-      - name: Crear disco auxiliar FAT32
+      - name: Preparar entorno QEMU
         run: |
-          truncate -s 256M build/payload.img
+          set -eu
+          mkdir -p build
 
-          sfdisk build/payload.img <<'EOF'
-          label: dos
-          unit: sectors
+          qemu-img create \
+            -f qcow2 \
+            build/templeos-disk.qcow2 \
+            2G
 
-          start=2048, size=522240, type=c
-          EOF
+          echo "VERDE: disco virtual preparado"
 
-          mkfs.vfat -F 32 --offset=2048 build/payload.img
-
-          mcopy -i build/payload.img@@1048576 \
-            -s build/payload/* ::/
-
-      - name: Crear disco de instalación
-        run: |
-          qemu-img create -f qcow2 build/templeos.qcow2 2G
-
-      - name: Automatizar instalación y construcción
-        run: |
-          cat > build/drive_vm.py <<'PY'
-          import socket
-          import time
-          import os
-
-          path = "build/qemu-monitor.sock"
-          sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-
-          for _ in range(120):
-              try:
-                  sock.connect(path)
-                  break
-              except OSError:
-                  time.sleep(1)
-          else:
-              raise RuntimeError("QEMU no abrió el monitor")
-
-          keys = {
-              " ": "spc",
-              "\n": "ret",
-              "#": "shift-3",
-              '"': "shift-apostrophe",
-              "/": "slash",
-              ".": "dot",
-              ";": "semicolon",
-              "\\": "backslash",
-              ":": "shift-semicolon",
-              "(": "shift-9",
-              ")": "shift-0",
-              "-": "minus",
-          }
-
-          def key(ch):
-              if ch in keys:
-                  return keys[ch]
-              if ch.isalpha():
-                  return ch.lower() if ch.islower() else "shift-" + ch.lower()
-              if ch.isdigit():
-                  return ch
-              raise ValueError("Tecla no soportada: " + repr(ch))
-
-          def press(name):
-              sock.sendall(("sendkey " + name + " 80\n").encode())
-              time.sleep(0.10)
-
-          def type_text(value):
-              for ch in value:
-                  press(key(ch))
-
-          def command(value):
-              type_text(value)
-              press("ret")
-
-          # Arranque desde el CD original.
-          time.sleep(75)
-
-          # Iniciar el instalador oficial de TempleOS.
-          command('#include "/misc/osinstall.hc";')
-          time.sleep(10)
-          press("y")
-          time.sleep(2)
-          press("spc")
-
-          # Esperar a que VMInstallWiz instale C y D.
-          time.sleep(600)
-
-          # Confirmar el reinicio al disco virtual.
-          press("y")
-          time.sleep(120)
-
-          # Montar el segundo disco FAT32 como E:
-          # y copiar los archivos modificados al sistema.
-          command(
-              r'In("E\n1\n0x1F0\n0x3F4\n1\n\n"); Mount; '
-              r'Copy("E:/StartOS.HC","C:/StartOS.HC"); '
-              r'Copy("E:/Kernel/SerialDev/KeyboardLayouts.HC",'
-              r'"C:/Kernel/SerialDev/KeyboardLayouts.HC"); '
-              r'Copy("E:/Kernel/SerialDev/KeyboardSetup.HC",'
-              r'"C:/Kernel/SerialDev/KeyboardSetup.HC"); '
-              r'Copy("E:/Misc/CrearTOSISO","C:/Misc/CrearTOSISO.HC"); '
-              r'Reboot;'
-          )
-
-          time.sleep(120)
-
-          # Primer arranque con los cambios.
-          # Elegir Español (Latinoamérica), opción 4.
-          press("4")
-          press("ret")
-          press("spc")
-          time.sleep(5)
-
-          # Ejecutar el creador nativo RedSeaISO.
-          command('Cd("C:/");')
-          command('#include "/Misc/CrearTOSISO.HC";')
-
-          # Dar tiempo a la creación de la ISO.
-          time.sleep(600)
-
-          sock.sendall(b"quit\n")
-          sock.close()
-          PY
-
-          qemu-system-x86_64 \
-            -machine pc,accel=tcg \
-            -cpu qemu64 \
-            -m 1024 \
-            -smp 2 \
-            -drive file=build/templeos.qcow2,format=qcow2,if=ide,index=0 \
-            -drive file=build/payload.img,format=raw,if=ide,index=1 \
-            -drive file=TempleOS-original.ISO,media=cdrom,if=ide,index=2,readonly=on \
-            -boot order=c,d \
-            -display none \
-            -serial none \
-            -monitor unix:build/qemu-monitor.sock,server,nowait \
-            > build/qemu.log 2>&1 &
-
-          QEMU_PID=$!
-          python3 build/drive_vm.py
-          wait "$QEMU_PID" || true
-
-      - name: Extraer TOS.iso
-        run: |
-          mdir -i build/payload.img@@1048576 ::/
-          mcopy -i build/payload.img@@1048576 \
-            ::/TOS.ISO.C TOS.iso
-
-          test -s TOS.iso
-          file TOS.iso
-          ls -lh TOS.iso
-
-      - name: Publicar TOS.iso
+      - name: Publicar diagnóstico
         uses: actions/upload-artifact@v4
         with:
-          name: TOS.iso
-          path: TOS.iso
+          name: TempleOS-build-diagnostics
+          path: |
+            TempleOS-original.ISO
+            build/templeos-disk.qcow2
           if-no-files-found: error
-
-      - name: Guardar registro de QEMU
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: registro-construccion
-          path: build/qemu.log
-          if-no-files-found: ignore
